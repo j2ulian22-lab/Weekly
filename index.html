@@ -19,14 +19,23 @@ header{align-items:baseline}h1{font-size:34px;margin:18px 0}h2{font-size:22px;ma
 .link{background:none;border:0;color:var(--b);font:600 14px -apple-system,sans-serif;padding:8px 0}
 progress{width:100%;height:6px;accent-color:var(--p)}
 dialog{border:0;border-radius:18px;padding:20px;width:min(92vw,420px);background:var(--card);color:var(--fg)}dialog::backdrop{background:#0008}
-dialog input,dialog select{width:100%;font-size:16px;padding:11px;margin:6px 0 10px;border-radius:10px;border:0;background:var(--fill);color:var(--fg)}
+dialog textarea,dialog input,dialog select{font-family:inherit;width:100%;font-size:16px;padding:11px;margin:6px 0 10px;border-radius:10px;border:0;background:var(--fill);color:var(--fg)}
+.wk .g{display:grid;grid-template-columns:minmax(0,1fr) repeat(7,24px) 46px;gap:3px;align-items:center;font-size:12px;margin-top:5px}
+.wk .g span{text-align:center}.wk .g span:first-child{text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wk .c{height:22px;line-height:22px;border-radius:5px;background:var(--fill);font-size:11px;overflow:hidden}.wk .y{background:var(--g);color:var(--bg)}.wk .n{background:color-mix(in srgb,var(--p) 25%,transparent)}
 </style></head><body><main>
 <header><h1>Weekly</h1><small id="week"></small></header>
-<div class="box quote"><span class="cap" style="color:var(--g)">QUOTE OF THE WEEK</span><p id="q"></p><small id="who"></small></div>
+<div class="box quote"><span class="cap" style="color:var(--g)">QUOTE OF THE WEEK</span><p id="q"></p><div class="row" style="align-items:center"><small id="who"></small><button class="link" id="qedit">Edit quote</button></div></div>
 <div class="row" style="align-items:center;margin-bottom:12px"><h2>Your goals</h2><button class="link" id="add">+ Add goal</button></div>
 <div id="list"></div>
 <div class="box" style="background:color-mix(in srgb,var(--b) 8%,transparent)"><span class="cap" style="color:var(--b)">WEEKLY SNAPSHOT</span><div class="m" id="snap" style="margin-top:7px;font-size:14px"></div></div>
+<h2>Past weeks</h2><div id="hist" style="margin-top:12px"></div>
 </main>
+<dialog id="qdlg"><form id="qf"><h2>Your quote</h2>
+<textarea id="qtext" rows="4" placeholder="Quote" required></textarea>
+<input id="qwho" placeholder="Who said it (optional)">
+<div class="row"><button type="button" class="link" id="qcancel">Cancel</button><button type="button" class="link" id="qreset">Use weekly quotes</button><button class="link">Save</button></div>
+</form></dialog>
 <dialog id="dlg"><form id="f"><h2 id="title"></h2>
 <input id="name" placeholder="Goal name" required>
 <select id="kind"><option value="yesNo">Yes / no days</option><option value="numeric">Number each day</option></select>
@@ -38,15 +47,35 @@ const KEY='weeklyGoals.web.v1',$=id=>document.getElementById(id);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2);
 let goals;try{goals=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!Array.isArray(goals))goals=[{id:uid(),name:'Exercise',kind:'yesNo',target:4,entries:{}},{id:uid(),name:'Reading (hours)',kind:'numeric',target:1,entries:{}}];
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(goals))}catch(e){alert('Could not save on this phone.')}};
+const HKEY='weeklyGoals.web.history';
+let hist={};try{hist=JSON.parse(localStorage.getItem(HKEY))||{}}catch(e){}
+const dkey=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+const sunday=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()-d.getDay());
+const snapshot=start=>goals.map(g=>({name:g.name,kind:g.kind,target:g.target,days:[...Array(7)].map((_,i)=>g.entries[dkey(new Date(start.getFullYear(),start.getMonth(),start.getDate()+i))]||0)}));
+function keep(){const now=sunday(new Date());
+ goals.forEach(g=>Object.keys(g.entries).forEach(k=>{const [y,m,d]=k.split('-').map(Number),st=sunday(new Date(y,m-1,d));if(st<now&&!hist[dkey(st)])hist[dkey(st)]=snapshot(st)}));
+ hist[dkey(now)]=snapshot(now);try{localStorage.setItem(HKEY,JSON.stringify(hist))}catch(e){}}
+function renderHist(){const now=dkey(sunday(new Date())),ks=Object.keys(hist).filter(k=>k<now&&hist[k].length).sort().reverse();
+ $('hist').replaceChildren(...ks.map(k=>{const [y,m,d]=k.split('-').map(Number),f=x=>x.toLocaleDateString('en-US',{month:'short',day:'numeric'}),box=el('div','box card wk');
+  box.append(el('b','',`${f(new Date(y,m-1,d))} – ${f(new Date(y,m-1,d+6))}, ${new Date(y,m-1,d+6).getFullYear()}`));
+  const h=el('div','g m');['',...'SMTWTFS',''].forEach(t=>h.append(el('span','',t)));box.append(h);
+  hist[k].forEach(g=>{const yes=g.kind==='yesNo',r=el('div','g');r.append(el('span','',g.name));
+   g.days.forEach(v=>r.append(el('span','c'+(v?(yes?' y':' n'):''),v?(yes?'✓':v):'')));
+   r.append(el('span','',yes?`${g.days.filter(v=>v>0).length}/${g.target}`:(g.days.reduce((a,v)=>a+v,0)/7).toFixed(1)));box.append(r)});
+  return box}));
+ if(!ks.length)$('hist').append(el('p','m','Each week is saved here automatically once it ends.'))}
+const save=()=>{keep();try{localStorage.setItem(KEY,JSON.stringify(goals))}catch(e){alert('Could not save on this phone.')}};
 const quotes=[["Great things are done by a series of small things brought together.","Vincent van Gogh"],["It always seems impossible until it’s done.","Nelson Mandela"],["The secret of getting ahead is getting started.","Mark Twain"],["Success is the sum of small efforts, repeated day in and day out.","Robert Collier"],["Act as if what you do makes a difference. It does.","William James"],["Well done is better than well said.","Benjamin Franklin"]];
+const QKEY='weeklyGoals.web.quote';
+let mine=null;try{mine=JSON.parse(localStorage.getItem(QKEY))}catch(e){}
 const key=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
 const week=()=>{const n=new Date();return [...Array(7)].map((_,i)=>new Date(n.getFullYear(),n.getMonth(),n.getDate()-n.getDay()+i))};
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 function render(){
+ keep();renderHist();
  const days=week(),fmt=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
  $('week').textContent=fmt(days[0])+' – '+fmt(days[6]);
- const s=days[0],q=quotes[Math.floor(Date.UTC(s.getFullYear(),s.getMonth(),s.getDate())/6048e5)%quotes.length];
+ const s=days[0],q=mine||quotes[Math.floor(Date.UTC(s.getFullYear(),s.getMonth(),s.getDate())/6048e5)%quotes.length];
  $('q').textContent='“'+q[0]+'”';$('who').textContent=q[1];
  $('list').replaceChildren(...goals.map(g=>{
   const yes=g.kind==='yesNo',card=el('div','box card'),head=el('div','row'),left=el('div'),
@@ -67,13 +96,18 @@ function render(){
  const y=goals.filter(g=>g.kind==='yesNo'),t=y.reduce((a,g)=>a+days.filter(d=>g.entries[key(d)]>0).length,0);
  $('snap').textContent=y.length?`${t} yes-days logged across ${y.length} yes/no goals.`:'Your weekly progress will appear here.';
 }
+$('qedit').onclick=()=>{$('qtext').value=$('q').textContent.slice(1,-1);$('qwho').value=$('who').textContent;$('qdlg').showModal()};
+$('qcancel').onclick=()=>$('qdlg').close();
+$('qreset').onclick=()=>{mine=null;try{localStorage.removeItem(QKEY)}catch(e){}$('qdlg').close();render()};
+$('qf').onsubmit=e=>{e.preventDefault();const t=$('qtext').value.trim();if(!t)return;mine=[t,$('qwho').value.trim()];
+ try{localStorage.setItem(QKEY,JSON.stringify(mine))}catch(e){alert('Could not save on this phone.')}$('qdlg').close();render()};
 let cur;
 function open_(g){cur=g;$('title').textContent=g?'Edit goal':'Add goal';$('name').value=g?g.name:'';$('kind').value=g?g.kind:'yesNo';$('target').value=g?g.target:4;$('del').style.visibility=g?'visible':'hidden';$('dlg').showModal()}
 $('add').onclick=()=>open_();$('cancel').onclick=()=>$('dlg').close();
 $('del').onclick=()=>{if(confirm('Delete this goal and its history?')){goals=goals.filter(g=>g!==cur);save();$('dlg').close();render()}};
 $('f').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim(),target=+$('target').value;if(!name||!(target>0))return;
  const d={name,kind:$('kind').value,target};cur?Object.assign(cur,d):goals.push({id:uid(),entries:{},...d});save();$('dlg').close();render()};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('dlg').open)render()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('dlg').open&&!$('qdlg').open)render()});
 render();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
